@@ -37,7 +37,9 @@ class TaskWorker:
         # REVIEW SEVERITY: MEDIUM
         # ISSUE: Falsey validation rejects 0 and can conflate missing and invalid identifiers.
         # PROPOSED FIX: Validate explicit missing values and enforce numeric/range constraints.
-        if not email_id:
+        if email_id is None:
+            return False  # Invalid payload
+        if isinstance(email_id, bool) or not isinstance(email_id, int) or email_id <= 0:
             return False  # Invalid payload
 
         email = self.d.get_email_by_id(email_id)
@@ -60,6 +62,7 @@ class TaskWorker:
             # ISSUE: Status mutation is not persisted via update_email, unlike ANALYZE_CONTENT.
             # PROPOSED FIX: Persist the updated email before returning success.
             email.status = "SPAM"
+            self.d.update_email(email)
             print(f"Email {email.id} marked as SPAM.")
             return True
 
@@ -78,12 +81,16 @@ class TaskWorker:
             # REVIEW SEVERITY: HIGH
             # ISSUE: user_id is pulled from payload without trust-boundary validation.
             # PROPOSED FIX: Normalize and validate user_id as a positive integer before DB usage. dat.get("user_id") could be used with explicit checks for type and value constraints.
-            user_id = dat["user_id"]
+            user_id = dat.get("user_id")
+            if user_id is None:
+                return False
+            if isinstance(user_id, bool) or not isinstance(user_id, int) or user_id <= 0:
+                return False
             # REVIEW SEVERITY: HIGH
             # ISSUE: SQL query is composed through string interpolation with runtime data.
             # PROPOSED FIX: Use parameterized SQL and pass dynamic values through params.
-            query = f"INSERT INTO activity_logs (user_id, action) VALUES ({user_id}, 'processed_email')"
-            self.d.execute_raw_query(query)
+            query = "INSERT INTO activity_logs (user_id, action) VALUES (%s, %s)"
+            self.d.execute_raw_query(query, (user_id, "processed_email"))
             return True
 
         else:

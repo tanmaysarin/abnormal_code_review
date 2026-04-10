@@ -38,7 +38,7 @@ class Database(Protocol):
     # REVIEW SEVERITY: MEDIUM
     # ISSUE: Unparameterized tuple annotation weakens type guarantees for query params.
     # PROPOSED FIX: Use an explicit typed tuple (or alias) to improve static safety.
-    def execute_raw_query(self, query: str, params: Optional[tuple] = None) -> None: ...
+    def execute_raw_query(self, query: str, params: Optional[tuple[Any, ...]] = None) -> None: ...
 
 
 class EmailAPI(Protocol):

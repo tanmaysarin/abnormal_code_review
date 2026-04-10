@@ -1,7 +1,7 @@
 # /tests/tests.py
 import unittest
 from collections import deque
-from typing import Optional
+from typing import Any, Optional
 
 from main import TaskWorker
 from models import Task, Email
@@ -26,8 +26,9 @@ class MockDatabase:
                 tags=set(),
             ),
         }
-        self.last_query = None
-        self.last_params = None
+        self.last_query: Optional[str] = None
+        self.last_params: Optional[tuple[Any, ...]] = None
+        self.update_calls: list[int] = []
 
     def get_email_by_id(self, email_id: int) -> Optional[Email]:
         # REVIEW SEVERITY: MEDIUM
@@ -38,8 +39,9 @@ class MockDatabase:
     def update_email(self, email: Email) -> None:
         if email.id in self._emails:
             self._emails[email.id] = email
+            self.update_calls.append(email.id)
 
-    def execute_raw_query(self, query: str, params: Optional[tuple] = None) -> None:
+    def execute_raw_query(self, query: str, params: Optional[tuple[Any, ...]] = None) -> None:
         # REVIEW SEVERITY: MEDIUM
         # ISSUE: Mock accepts any SQL text and does not enforce safe query patterns.
         # PROPOSED FIX: Validate expected placeholder/params usage to catch insecure behavior.
@@ -96,6 +98,9 @@ class TestTaskWorker(unittest.TestCase):
         # ISSUE: The test reads updated_email but does not assert status persistence outcome.
         # PROPOSED FIX: Assert final status and persistence side effects explicitly.
         updated_email = self.db.get_email_by_id(102)
+        self.assertIsNotNone(updated_email)
+        self.assertEqual(updated_email.status, "SPAM")
+        self.assertEqual(self.db.update_calls.count(102), 1)
 
     def test_forward_to_support(self):
         task = Task(id="t3", type="FORWARD_TO_SUPPORT", payload={"email_id": 101})
@@ -122,5 +127,70 @@ class TestTaskWorker(unittest.TestCase):
         # PROPOSED FIX: Validate query template and params tuple separately.
         self.assertEqual(
             self.db.last_query,
-            "INSERT INTO activity_logs (user_id, action) VALUES (99, 'processed_email')",
+            "INSERT INTO activity_logs (user_id, action) VALUES (%s, %s)",
         )
+        self.assertEqual(self.db.last_params, (99, "processed_email"))
+
+    def test_log_user_activity_missing_user_id_returns_false(self):
+        task = Task(id="t5", type="LOG_USER_ACTIVITY", payload={"email_id": 101})
+
+        result = self.worker._process_task(task)
+
+        self.assertFalse(result)
+        self.assertIsNone(self.db.last_query)
+        self.assertIsNone(self.db.last_params)
+
+    def test_log_user_activity_rejects_invalid_user_id_values(self):
+        invalid_user_ids = [0, -1, True, "99", "1); DROP TABLE users; --", 4.2]
+
+        for invalid_user_id in invalid_user_ids:
+            with self.subTest(user_id=invalid_user_id):
+                self.db.last_query = None
+                self.db.last_params = None
+                task = Task(
+                    id="t6",
+                    type="LOG_USER_ACTIVITY",
+                    payload={"email_id": 101, "user_id": invalid_user_id},
+                )
+
+                result = self.worker._process_task(task)
+
+                self.assertFalse(result)
+                self.assertIsNone(self.db.last_query)
+                self.assertIsNone(self.db.last_params)
+
+    def test_process_task_missing_email_id_returns_false(self):
+        task = Task(id="t7", type="ANALYZE_CONTENT", payload={})
+
+        result = self.worker._process_task(task)
+
+        self.assertFalse(result)
+
+    def test_process_task_rejects_invalid_email_id_values(self):
+        invalid_email_ids = [0, -1, True, "101", 3.14, None]
+
+        for invalid_email_id in invalid_email_ids:
+            with self.subTest(email_id=invalid_email_id):
+                task = Task(
+                    id="t8",
+                    type="ANALYZE_CONTENT",
+                    payload={"email_id": invalid_email_id},
+                )
+
+                result = self.worker._process_task(task)
+
+                self.assertFalse(result)
+
+    def test_process_task_email_not_found_returns_false(self):
+        task = Task(id="t9", type="ANALYZE_CONTENT", payload={"email_id": 999})
+
+        result = self.worker._process_task(task)
+
+        self.assertFalse(result)
+
+    def test_process_task_unknown_type_returns_false(self):
+        task = Task(id="t10", type="UNKNOWN_TASK", payload={"email_id": 101})
+
+        result = self.worker._process_task(task)
+
+        self.assertFalse(result)
