@@ -6,7 +6,7 @@ from models import Task, Database, EmailAPI, TaskQueue
 class TaskWorker:
     def __init__(self, queue: TaskQueue, database: Database, email_api: EmailAPI):
         self.queue = queue
-        self.d = database
+        self.d = database # bad naming conventions
         self.e = email_api
 
     def run(self):
@@ -16,6 +16,10 @@ class TaskWorker:
         # ISSUE: The worker uses a perpetual loop with broad exception handling and print-only reporting.
         # PROPOSED FIX: Add structured logging, classify exceptions, and define retry/escalation behavior.
         while True:
+            # POISION PILL:
+            # The loop is infinite and relies on sleep for pacing,
+            # which can lead to resource exhaustion or delayed shutdowns.
+            # Implement DLQ handling and graceful termination signals to improve robustness and maintainability.
             try:
                 task = self.queue.get_task()
                 if task:
@@ -46,8 +50,10 @@ class TaskWorker:
         if not email:
             return False  # Email not found
 
+        # The if/else chain block can become massive, and the task type is stringly typed,
+        # which can lead to maintenance challenges and runtime errors.
         if t.type == "ANALYZE_CONTENT":
-            if "unsubscribe" in email.body.lower():
+            if "unsubscribe" in email.body.lower(): # email.body.lower() is repeated multiple times
                 email.tags.add("PROMOTIONAL")
             if "invoice" in email.body.lower() or "payment" in email.body.lower():
                 email.tags.add("FINANCIAL")
@@ -75,6 +81,9 @@ class TaskWorker:
                 subject=f"Forwarded Email: {email.subject}",
                 body=email.body,
             )
+            # email being sent using 3rd party service, which can introduce latency
+            # implementing a circuit-breaker pattern or async processing, could improve resilience and performance.
+            # if message breaks multiple times, send to a delayed quque or DLQ for manual review, to prevent blocking the worker loop.
             return True
 
         elif t.type == "LOG_USER_ACTIVITY":

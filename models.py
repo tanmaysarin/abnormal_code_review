@@ -12,7 +12,7 @@ class Email:
     # ISSUE: Free-form string status allows invalid lifecycle values.
     # PROPOSED FIX: Constrain status with an Enum or Literal-based state contract.
     status: str
-    tags: Set[str] = field(default_factory=set)
+    tags: Set[str] = field(default_factory=set) # use enum
 
 
 @dataclass
