@@ -12,6 +12,9 @@ class TaskWorker:
     def run(self):
         """Continuously fetches and processes tasks from the queue."""
         print("Worker starting...")
+        # REVIEW SEVERITY: MEDIUM
+        # ISSUE: The worker uses a perpetual loop with broad exception handling and print-only reporting.
+        # PROPOSED FIX: Add structured logging, classify exceptions, and define retry/escalation behavior.
         while True:
             try:
                 task = self.queue.get_task()
@@ -31,6 +34,9 @@ class TaskWorker:
         dat = t.payload
         email_id = dat.get("email_id")
 
+        # REVIEW SEVERITY: MEDIUM
+        # ISSUE: Falsey validation rejects 0 and can conflate missing and invalid identifiers.
+        # PROPOSED FIX: Validate explicit missing values and enforce numeric/range constraints.
         if not email_id:
             return False  # Invalid payload
 
@@ -50,11 +56,17 @@ class TaskWorker:
             return True
 
         elif t.type == "MARK_AS_SPAM":
+            # REVIEW SEVERITY: HIGH
+            # ISSUE: Status mutation is not persisted via update_email, unlike ANALYZE_CONTENT.
+            # PROPOSED FIX: Persist the updated email before returning success.
             email.status = "SPAM"
             print(f"Email {email.id} marked as SPAM.")
             return True
 
         elif t.type == "FORWARD_TO_SUPPORT":
+            # REVIEW SEVERITY: LOW
+            # ISSUE: Support recipient is hard-coded and not configurable by environment.
+            # PROPOSED FIX: Inject the recipient through configuration or constructor dependencies.
             self.e.send_alert(
                 recipient="support@example.com",
                 subject=f"Forwarded Email: {email.subject}",
@@ -63,7 +75,13 @@ class TaskWorker:
             return True
 
         elif t.type == "LOG_USER_ACTIVITY":
+            # REVIEW SEVERITY: HIGH
+            # ISSUE: user_id is pulled from payload without trust-boundary validation.
+            # PROPOSED FIX: Normalize and validate user_id as a positive integer before DB usage. dat.get("user_id") could be used with explicit checks for type and value constraints.
             user_id = dat["user_id"]
+            # REVIEW SEVERITY: HIGH
+            # ISSUE: SQL query is composed through string interpolation with runtime data.
+            # PROPOSED FIX: Use parameterized SQL and pass dynamic values through params.
             query = f"INSERT INTO activity_logs (user_id, action) VALUES ({user_id}, 'processed_email')"
             self.d.execute_raw_query(query)
             return True

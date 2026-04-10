@@ -30,6 +30,9 @@ class MockDatabase:
         self.last_params = None
 
     def get_email_by_id(self, email_id: int) -> Optional[Email]:
+        # REVIEW SEVERITY: MEDIUM
+        # ISSUE: Returning mutable in-memory objects can hide missing persistence in production code.
+        # PROPOSED FIX: Return copies or separately track persistence calls in assertions.
         return self._emails.get(email_id)
 
     def update_email(self, email: Email) -> None:
@@ -37,6 +40,9 @@ class MockDatabase:
             self._emails[email.id] = email
 
     def execute_raw_query(self, query: str, params: Optional[tuple] = None) -> None:
+        # REVIEW SEVERITY: MEDIUM
+        # ISSUE: Mock accepts any SQL text and does not enforce safe query patterns.
+        # PROPOSED FIX: Validate expected placeholder/params usage to catch insecure behavior.
         self.last_query = query
         self.last_params = params
 
@@ -86,6 +92,9 @@ class TestTaskWorker(unittest.TestCase):
         result = self.worker._process_task(task)
 
         self.assertTrue(result)
+        # REVIEW SEVERITY: HIGH
+        # ISSUE: The test reads updated_email but does not assert status persistence outcome.
+        # PROPOSED FIX: Assert final status and persistence side effects explicitly.
         updated_email = self.db.get_email_by_id(102)
 
     def test_forward_to_support(self):
@@ -97,6 +106,9 @@ class TestTaskWorker(unittest.TestCase):
         self.assertEqual(len(self.api.sent_alerts), 1)
         self.assertEqual(self.api.sent_alerts[0]["to"], "support@example.com")
 
+    # REVIEW SEVERITY: HIGH
+    # ISSUE: No negative-path coverage for malicious or malformed user_id payloads.
+    # PROPOSED FIX: Add cases for missing keys, non-integer values, and injection-like strings.
     def test_log_user_activity(self):
         task = Task(
             id="t4", type="LOG_USER_ACTIVITY", payload={"email_id": 101, "user_id": 99}
@@ -105,6 +117,9 @@ class TestTaskWorker(unittest.TestCase):
         result = self.worker._process_task(task)
 
         self.assertTrue(result)
+        # REVIEW SEVERITY: MEDIUM
+        # ISSUE: Assertion locks behavior to interpolated SQL text instead of safe parameterization.
+        # PROPOSED FIX: Validate query template and params tuple separately.
         self.assertEqual(
             self.db.last_query,
             "INSERT INTO activity_logs (user_id, action) VALUES (99, 'processed_email')",

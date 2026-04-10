@@ -8,6 +8,9 @@ class Email:
     id: int
     subject: str
     body: str
+    # REVIEW SEVERITY: MEDIUM
+    # ISSUE: Free-form string status allows invalid lifecycle values.
+    # PROPOSED FIX: Constrain status with an Enum or Literal-based state contract.
     status: str
     tags: Set[str] = field(default_factory=set)
 
@@ -15,6 +18,9 @@ class Email:
 @dataclass
 class Task:
     id: str
+    # REVIEW SEVERITY: MEDIUM
+    # ISSUE: Task type is stringly typed and payload accepts Any-shaped data.
+    # PROPOSED FIX: Define task kinds via Enum/Literal and use typed payload schemas.
     type: str
     payload: Dict[str, Any]
 
@@ -26,6 +32,12 @@ class Database(Protocol):
 
     def update_email(self, email: Email) -> None: ...
 
+    # REVIEW SEVERITY: HIGH
+    # ISSUE: Raw query API can encourage unsafe SQL composition patterns.
+    # PROPOSED FIX: Prefer parameterized query contracts and restrict raw SQL entry points.
+    # REVIEW SEVERITY: MEDIUM
+    # ISSUE: Unparameterized tuple annotation weakens type guarantees for query params.
+    # PROPOSED FIX: Use an explicit typed tuple (or alias) to improve static safety.
     def execute_raw_query(self, query: str, params: Optional[tuple] = None) -> None: ...
 
 
